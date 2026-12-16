@@ -1,16 +1,20 @@
 import './style.css';
 import './ai.css';
+import './features.css';
+import { analyzerContent, builderContent, builderPreview, roadmapContent, analyticsContent, coachContent } from './career-features.js';
 
 const KEY = 'pathwise.v1';
 const AI_KEY = 'pathwise.ai-key';
-const starter = { jobs: [], resumeText: '', roleText: '', analysis: null, letters: 0 };
+const starter = { jobs: [], resumeText: '', roleText: '', analysis: null, analysisHistory: [], letters: 0, resumeBuilder: { name:'', title:'', email:'', location:'', summary:'', skills:'', experience:'', education:'' }, roadmap: null, coachMessages: [], answerReview: '', letterDraft: '' };
 const root = document.querySelector('#app');
-const readStore = () => { try { return { ...starter, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch { return { ...starter }; } };
+const freshStore = () => ({ ...starter, jobs: [], analysisHistory: [], resumeBuilder: { ...starter.resumeBuilder }, coachMessages: [] });
+const readStore = () => { try { const saved = JSON.parse(localStorage.getItem(KEY) || '{}'); return { ...freshStore(), ...saved, jobs:Array.isArray(saved.jobs)?saved.jobs:[], analysisHistory:Array.isArray(saved.analysisHistory)?saved.analysisHistory:[], resumeBuilder:{ ...starter.resumeBuilder, ...(saved.resumeBuilder || {}) }, coachMessages:Array.isArray(saved.coachMessages)?saved.coachMessages:[] }; } catch { return freshStore(); } };
 let data = readStore();
 let view = location.hash.slice(1) || 'overview';
 let filter = 'All';
 let interviewIndex = Math.floor(Math.random() * 8);
 let notice = '';
+let editingRoadmap = false;
 const prompts = [
   'Tell me about a project you are proud of. What was your contribution?',
   'Describe a time you had to learn something quickly to solve a problem.',
@@ -23,8 +27,8 @@ const prompts = [
 ];
 const esc = (value = '') => String(value).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
 const save = () => localStorage.setItem(KEY, JSON.stringify(data));
-const activeView = () => ['overview','resume','jobs','interview','letters','settings'].includes(view) ? view : 'overview';
-const navItems = [['overview','Overview','⌂'],['resume','Resume lab','▤'],['jobs','Job tracker','▧'],['interview','Interview practice','◉'],['letters','Cover letters','✳']];
+const activeView = () => ['overview','resume','builder','letters','jobs','interview','roadmap','match','analytics','coach','settings'].includes(view) ? view : 'overview';
+const navItems = [['overview','Overview','▥'],['resume','Resume Analyzer','⌕'],['builder','Resume Builder','▤'],['letters','Cover Letters','✉'],['jobs','Applications','▧'],['roadmap','Career Roadmap','⌖'],['match','Job Match','◎'],['analytics','Analytics','◩'],['coach','AI Career Coach','✦'],['interview','Interview Practice','◉'],['settings','AI Settings','⚙']];
 const formatDate = value => new Intl.DateTimeFormat(undefined, { month:'short', day:'numeric' }).format(new Date(value));
 const initials = name => (name || 'Pathwise').split(/\s+/).slice(0,2).map(part => part[0]).join('').toUpperCase();
 
@@ -51,10 +55,15 @@ function shell(content) {
 function render() {
   view = activeView();
   if (view === 'overview') renderOverview();
-  else if (view === 'resume') renderResume();
+  else if (view === 'resume') renderResumeAnalyzer();
+  else if (view === 'builder') renderResumeBuilder();
   else if (view === 'jobs') renderJobs();
   else if (view === 'interview') renderInterview();
   else if (view === 'letters') renderLetters();
+  else if (view === 'roadmap') renderRoadmap();
+  else if (view === 'match') renderJobMatch();
+  else if (view === 'analytics') renderAnalytics();
+  else if (view === 'coach') renderCoach();
   else if (view === 'settings') renderSettings();
 }
 
@@ -81,9 +90,30 @@ function jobRow(job) {
   return `<div class="job-row"><span class="company-mark">${esc(initials(job.company))}</span><span class="job-main"><strong>${esc(job.role)}</strong><small>${esc(job.company)}${job.location?` · ${esc(job.location)}`:''}</small></span><span class="status-pill ${className}">${esc(job.status)}</span><span class="job-date">${formatDate(job.created)}</span></div>`;
 }
 
-function renderResume() {
+function renderResumeAnalyzer() {
+  shell(`${pageTitle('RESUME ANALYZER','See what your resume makes easy to notice.','Review clear content signals and get practical prompts. These checks stay local and are not an ATS score.')}${analyzerContent(data.resumeText)}`);
+}
+
+function renderResumeBuilder() {
+  shell(`${pageTitle('RESUME BUILDER','Shape a first draft around your experience.','Add your own details, preview the structure, then print or download a copy.')}${builderContent(data.resumeBuilder)}`);
+}
+
+function renderRoadmap() {
+  shell(`${pageTitle('CAREER ROADMAP','Choose a direction and a next step.','A flexible plan for your goals, built from practical steps you can adjust as you learn.')}${roadmapContent(data.roadmap, editingRoadmap)}`);
+}
+
+function renderAnalytics() {
+  shell(`${pageTitle('ANALYTICS','Notice the work you have put in.','A small picture of the activity you have tracked in this browser.')}${analyticsContent(data)}`);
+}
+
+function renderCoach() {
+  shell(`${pageTitle('AI CAREER COACH','Talk through your next move.','Get a private AI response with your own key, or use the guided reflection mode locally.')}${coachContent(data.coachMessages, Boolean(sessionStorage.getItem(AI_KEY)))}`);
+  const messages=document.querySelector('#coach-messages');if(messages)messages.scrollTop=messages.scrollHeight;
+}
+
+function renderJobMatch() {
   const a = data.analysis;
-  shell(`${pageTitle('RESUME LAB','Make your experience easier to see.','Compare your resume with a role and find clear, practical ways to strengthen the match.')}
+  shell(`${pageTitle('JOB MATCH','Compare your experience with a role.','See which skills and phrases you already cover, then decide what is worth addressing.')}
     <div class="resume-layout"><div class="resume-work"><article class="surface form-card"><div class="form-step"><span>01</span><div><h2>Your resume</h2><p>Paste your experience or add a plain-text file. The text stays in this browser.</p></div></div><textarea id="resume-text" class="text-area resume-input" placeholder="Paste your resume here…">${esc(data.resumeText)}</textarea><div class="form-foot"><label class="file-button">＋ Upload .txt or .pdf<input id="resume-file" type="file" accept=".txt,.md,.pdf,text/plain,application/pdf" hidden /></label><span class="char-count">${data.resumeText.length.toLocaleString()} characters</span></div></article>
       <article class="surface form-card"><div class="form-step"><span>02</span><div><h2>The role you want</h2><p>Paste a job description to see which skills and phrases you already cover.</p></div></div><textarea id="role-text" class="text-area role-input" placeholder="Paste the job description…">${esc(data.roleText)}</textarea><div class="form-foot"><span class="helper">A fuller description gives you a more useful comparison.</span><button class="button button-primary" data-action="analyze">Compare my resume <span>→</span></button></div></article></div>
       <aside class="surface insight-card">${a ? `<div class="result-top"><span class="result-label">YOUR ROLE MATCH</span><span class="result-date">${formatDate(a.date)}</span></div><div class="score-ring" style="--score:${a.score}"><div><strong>${a.score}</strong><small>/ 100</small></div></div><h3>${a.score>=75?'A strong starting match':a.score>=50?'Good foundations to build on':'Room to make your fit clearer'}</h3><p class="result-explainer">This is a keyword comparison to help you review your materials, not an ATS score or hiring prediction.</p><div class="skill-group"><div class="skill-head"><strong>Already in your resume</strong><span>${a.matched.length}</span></div><div class="skill-chips">${a.matched.length?a.matched.map(s=>`<span class="chip matched">${esc(s)}</span>`).join(''):'<span class="muted">No shared phrases found yet.</span>'}</div></div><div class="skill-group"><div class="skill-head"><strong>Consider addressing</strong><span>${a.missing.length}</span></div><div class="skill-chips">${a.missing.length?a.missing.slice(0,8).map(s=>`<span class="chip missing">${esc(s)}</span>`).join(''):'<span class="muted">Your role keywords are covered.</span>'}</div></div>${a.ai?`<div class="ai-review"><div class="skill-head"><strong>AI review</strong><span>Review for accuracy</span></div><p>${esc(a.ai)}</p></div>`:''}<button class="button button-secondary full-width" data-action="ai-review">${sessionStorage.getItem(AI_KEY)?'Add an AI review':'Set up optional AI review'} <span>↗</span></button>` : `<div class="empty-insight"><div class="insight-orb">✳</div><span class="eyebrow">YOUR PRIVATE REVIEW</span><h3>See your experience through the role’s lens.</h3><p>Add your resume and a job description to get a transparent keyword comparison with practical next steps.</p><div class="insight-point"><span>01</span> Skills you already mention</div><div class="insight-point"><span>02</span> Words to consider adding</div><div class="insight-point"><span>03</span> A clearer story for this role</div></div>`}</aside></div>
@@ -114,8 +144,8 @@ function renderLetters() {
 
 function renderSettings() {
   const hasKey = Boolean(sessionStorage.getItem(AI_KEY));
-  shell(`${pageTitle('YOUR SETTINGS','Your work, your data, your call.','Pathwise keeps your resume, applications, and drafts in this browser. You are in control of what gets saved.')}
-    <div class="settings-layout"><article class="surface settings-card"><div class="settings-icon">⌂</div><div class="eyebrow">LOCAL STORAGE</div><h2>Your workspace stays on this device.</h2><p>Your resume text, role comparisons, job tracker, and cover letter drafts are saved in this browser’s local storage. They are not sent to Pathwise servers.</p><button class="button button-secondary" data-action="clear-data">Clear my Pathwise data</button></article>
+  shell(`${pageTitle('AI SETTINGS','Your work, your data, your call.','Manage optional AI access and the information saved by Pathwise in this browser.')}
+    <div class="settings-layout"><article class="surface settings-card"><div class="settings-icon">⌂</div><div class="eyebrow">LOCAL STORAGE</div><h2>Your workspace stays on this device.</h2><p>Your resume text and profile, role comparisons, applications, roadmap, and drafts are saved in this browser’s local storage. They are not sent to Pathwise servers.</p><button class="button button-secondary" data-action="clear-data">Clear my Pathwise data</button></article>
       <article class="surface settings-card ai-settings"><div class="settings-icon lilac-bg">✦</div><div class="eyebrow">OPTIONAL AI REVIEW</div><h2>Bring your own Anthropic API key.</h2><p>AI feedback is optional. When enabled, only the text you submit for that action is sent directly from your browser to Anthropic. Your key is held in this tab’s session and is cleared when the tab closes.</p><label class="field-label">Anthropic API key <span class="privacy-inline">${hasKey?'Key saved for this tab':'Not connected'}</span><input id="ai-key" class="field" type="password" autocomplete="off" placeholder="sk-ant-…" /></label><div class="settings-actions"><button class="button button-primary" data-action="save-key">Save for this tab</button>${hasKey?'<button class="button button-quiet" data-action="clear-key">Remove key</button>':''}</div><small>Use your own key only if you understand the provider’s terms and billing. <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Manage keys ↗</a></small></article>
     </div><div class="note-strip"><span>⌘</span><p><strong>Local means this browser profile.</strong> Clearing site data, switching browsers, or changing devices removes access to these saved items.</p></div>`);
 }
@@ -137,7 +167,7 @@ async function askAI(prompt, maxTokens = 700) {
   const response = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type':'application/json', 'x-api-key':apiKey, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true' },
-    body: JSON.stringify({ model:'claude-3-5-haiku-latest', max_tokens:maxTokens, messages:[{ role:'user', content:prompt }] }),
+    body: JSON.stringify({ model:'claude-haiku-5-5', max_tokens:maxTokens, messages:[{ role:'user', content:prompt }] }),
   });
   const body = await response.json();
   if (!response.ok) throw new Error(body.error?.message || 'The AI request did not complete. Check the key and try again.');
@@ -161,7 +191,7 @@ function newJobForm() {
 
 document.addEventListener('click', async event => {
   const viewButton = event.target.closest('[data-view]');
-  if(viewButton){view=viewButton.dataset.view;location.hash=view;notice='';render();window.scrollTo({top:0,behavior:'smooth'});return;}
+  if(viewButton){view=viewButton.dataset.view;editingRoadmap=false;location.hash=view;notice='';render();window.scrollTo({top:0,behavior:'smooth'});return;}
   const filterButton=event.target.closest('[data-filter]'); if(filterButton){filter=filterButton.dataset.filter;renderJobs();return;}
   const statusSelect=event.target.closest('[data-job-status]'); if(statusSelect)return;
   const remove=event.target.closest('[data-remove-job]'); if(remove){data.jobs=data.jobs.filter(job=>job.id!==remove.dataset.removeJob);save();notice='Application removed.';renderJobs();return;}
@@ -172,15 +202,15 @@ document.addEventListener('click', async event => {
   if(action==='close-modal')document.querySelector('#job-modal')?.remove();
   if(action==='analyze'){
     const resume=document.querySelector('#resume-text')?.value.trim()||'';const role=document.querySelector('#role-text')?.value.trim()||'';
-    if(resume.length<40||role.length<20){notice='Add a little more resume text and a job description to compare.';renderResume();return;}
-    data.resumeText=resume;data.roleText=role;data.analysis=analyzeResume(resume,role);save();notice='Your resume and role have been compared on this device.';renderResume();
+    if(resume.length<40||role.length<20){notice='Add a little more resume text and a job description to compare.';renderJobMatch();return;}
+    data.resumeText=resume;data.roleText=role;data.analysis=analyzeResume(resume,role);data.analysisHistory.push({date:Date.now(),score:data.analysis.score});data.analysisHistory=data.analysisHistory.slice(-50);save();notice='Your resume and role have been compared on this device.';renderJobMatch();
   }
   if(action==='ai-review'){
-    if(!data.analysis){notice='Run a resume comparison first.';renderResume();return;}
+    if(!data.analysis){notice='Run a resume comparison first.';renderJobMatch();return;}
     if(!sessionStorage.getItem(AI_KEY)){view='settings';location.hash='settings';renderSettings();return;}
     btn.disabled=true;btn.textContent='Thinking…';
-    try{data.analysis.ai=await askAI(`Give a concise resume review for this job. Be honest and specific. Separate strong evidence, improvements to consider, and two questions the candidate should answer for themselves. Do not invent achievements.\n\nRESUME:\n${data.resumeText}\n\nJOB:\n${data.roleText}`,900);save();notice='AI review ready. Check every suggestion against your real experience.';renderResume();}
-    catch(error){notice=error.message;renderResume();}
+    try{data.analysis.ai=await askAI(`Give a concise resume review for this job. Be honest and specific. Separate strong evidence, improvements to consider, and two questions the candidate should answer for themselves. Do not invent achievements.\n\nRESUME:\n${data.resumeText}\n\nJOB:\n${data.roleText}`,900);save();notice='AI review ready. Check every suggestion against your real experience.';renderJobMatch();}
+    catch(error){notice=error.message;renderJobMatch();}
   }
   if(action==='new-question'){interviewIndex=(interviewIndex+1+Math.floor(Math.random()*7))%prompts.length;data.answerReview='';save();renderInterview();}
   if(action==='review-answer'){
@@ -223,13 +253,39 @@ document.addEventListener('click', async event => {
   }
   if(action==='clear-key'){sessionStorage.removeItem(AI_KEY);notice='AI key removed from this tab.';renderSettings();}
   if(action==='clear-data'){
-    const confirmed=window.confirm('Clear your resume text, role comparison, applications and drafts from this browser? This cannot be undone.');if(confirmed){data={...starter};save();notice='Your local Pathwise data has been cleared.';renderSettings();}
+    const confirmed=window.confirm('Clear your resume text, builder, role comparison, applications, roadmap, coaching notes, drafts and tab-only AI key from this browser? This cannot be undone.');if(confirmed){data=freshStore();sessionStorage.removeItem(AI_KEY);save();notice='Your local Pathwise data has been cleared.';renderSettings();}
   }
+  if(action==='builder-to-analyzer'){
+    const p=data.resumeBuilder;data.resumeText=[p.name,p.title,p.email,p.location,p.summary,p.skills,p.experience,p.education].filter(Boolean).join('\n');save();view='resume';location.hash='resume';notice='Your builder details are ready in Resume Analyzer.';renderResumeAnalyzer();
+  }
+  if(action==='print-resume'){document.body.classList.add('print-resume');window.print();setTimeout(()=>document.body.classList.remove('print-resume'),400);}
+  if(action==='download-resume'){
+    const html=`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(data.resumeBuilder.name||'Resume')}</title><style>body{font:14px/1.6 Arial,sans-serif;color:#20242b;max-width:760px;margin:48px auto;padding:0 24px}h2{font-size:28px;margin:0}h3{font-size:14px;letter-spacing:.08em;text-transform:uppercase;border-bottom:1px solid #d7dbe1;padding-bottom:6px;margin:25px 0 10px}.resume-sheet-role{color:#475569;font-size:16px;margin:3px 0}.resume-sheet-contact{color:#64748b;font-size:12px;margin:5px 0 18px}.resume-sheet p,.resume-sheet li{white-space:pre-wrap}.resume-sheet ul{padding-left:20px}</style>${builderPreview(data.resumeBuilder)}</html>`;
+    const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));link.download='pathwise-resume.html';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }
+  if(action==='edit-roadmap'){editingRoadmap=true;renderRoadmap();}
+  if(action==='cancel-roadmap'){editingRoadmap=false;if(data.roadmap)renderRoadmap();else{view='overview';location.hash='overview';renderOverview();}}
+  if(action==='clear-coach'){data.coachMessages=[];save();notice='Your coaching notes were cleared from this browser.';renderCoach();}
+  const roadmapTask=event.target.closest('[data-roadmap-task]');if(roadmapTask&&data.roadmap){const id=roadmapTask.dataset.roadmapTask;const complete=new Set(data.roadmap.completed||[]);complete.has(id)?complete.delete(id):complete.add(id);data.roadmap.completed=[...complete];save();renderRoadmap();}
+  const coachPreset=event.target.closest('[data-coach-prompt]');if(coachPreset){const input=document.querySelector('#coach-question');if(input){input.value=coachPreset.dataset.coachPrompt;input.focus();}return;}
 });
 
 document.addEventListener('submit', event => {
   if(event.target.id==='job-form'){
     event.preventDefault();const form=new FormData(event.target);const job={id:crypto.randomUUID(),role:form.get('role').trim(),company:form.get('company').trim(),location:form.get('location').trim(),status:form.get('status'),next:form.get('next').trim(),created:Date.now()};data.jobs.push(job);save();document.querySelector('#job-modal')?.remove();notice=`Added ${job.role} at ${job.company}.`;renderJobs();
+  }
+  if(event.target.id==='roadmap-form'){
+    event.preventDefault();const role=document.querySelector('#roadmap-role').value.trim();if(!role){notice='Add a role or direction to build your roadmap.';renderRoadmap();return;}
+    data.roadmap={role,stage:document.querySelector('#roadmap-stage').value,hours:document.querySelector('#roadmap-hours').value,completed:data.roadmap?.completed||[],createdAt:data.roadmap?.createdAt||Date.now()};editingRoadmap=false;save();notice='Your roadmap is saved in this browser.';renderRoadmap();
+  }
+  if(event.target.id==='coach-form'){
+    event.preventDefault();const input=document.querySelector('#coach-question');const question=input?.value.trim()||'';if(!question)return;
+    const coachButton=event.target.querySelector('button[type="submit"]');if(coachButton){coachButton.disabled=true;coachButton.textContent='Thinking…';}
+    const useAI=Boolean(sessionStorage.getItem(AI_KEY));const userMessage={role:'user',text:question,createdAt:Date.now()};
+    const localReply=()=>{const lower=question.toLowerCase();if(lower.includes('interview'))return'Pick one story that shows how you work. Write the situation, your specific contribution, and what changed. Then prepare one thoughtful question for the interviewer.';if(lower.includes('role')||lower.includes('focus')||lower.includes('direction'))return'Write down the work you want to do, the skills you already use, and the constraints that matter to you. Compare three real job descriptions and highlight the overlap before choosing a target.';if(lower.includes('salary')||lower.includes('offer'))return'List what you know, what you need to clarify, and the conditions that matter most. Ask for the full compensation details in writing and take time to review them.';return'Choose the smallest next step you can finish this week. Make it specific, write down what “done” looks like, and leave room to change course as you learn.';};
+    const respond=async()=>{let answer=localReply(),source='local';if(useAI){try{answer=await askAI(`You are a thoughtful career coach. Give a concise, practical response to the question below. Be honest, supportive, and specific. Do not make hiring predictions, invent facts, or present legal/financial advice. Ask one useful follow-up question.\n\nQUESTION:\n${question}`,450);source='ai';}catch(error){notice=`${error.message} A local guided response is shown instead.`;}}
+      data.coachMessages=[...(data.coachMessages||[]),userMessage,{role:'assistant',text:answer,source,createdAt:Date.now()}].slice(-24);save();renderCoach();};
+    respond();
   }
 });
 
@@ -237,15 +293,21 @@ root.addEventListener('change', async event => {
   if(event.target.matches('[data-job-status]')){const job=data.jobs.find(j=>j.id===event.target.dataset.jobStatus);if(job){job.status=event.target.value;save();notice=`Updated ${job.company} to ${job.status}.`;renderJobs();}return;}
   if(event.target.id==='resume-file'){
     const file=event.target.files?.[0];if(!file)return;
-    try{const text=file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')?await readPdf(file):await file.text();document.querySelector('#resume-text').value=text;document.querySelector('.char-count').textContent=`${text.length.toLocaleString()} characters`;}
-    catch(error){notice=error.message;renderResume();}
+    try{const text=file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')?await readPdf(file):await file.text();data.resumeText=text;save();const target=document.querySelector('#resume-text');if(target)target.value=text;const c=document.querySelector('.resume-work .char-count');if(c)c.textContent=`${text.length.toLocaleString()} characters`;}
+    catch(error){notice=error.message;renderJobMatch();}
+  }
+  if(event.target.id==='resume-analyzer-file'){
+    const file=event.target.files?.[0];if(!file)return;
+    try{data.resumeText=file.type==='application/pdf'||file.name.toLowerCase().endsWith('.pdf')?await readPdf(file):await file.text();save();notice='Resume text imported on this device.';renderResumeAnalyzer();}
+    catch(error){notice=error.message;renderResumeAnalyzer();}
   }
 });
 
 root.addEventListener('input', event => {
-  if(event.target.id==='resume-text'){const c=document.querySelector('.char-count');if(c)c.textContent=`${event.target.value.length.toLocaleString()} characters`;}
+  if(event.target.id==='resume-text'||event.target.id==='resume-analysis-text'){data.resumeText=event.target.value;save();const c=document.querySelector('.char-count');if(c)c.textContent=`${event.target.value.length.toLocaleString()} characters`;if(event.target.id==='resume-analysis-text'){const wrapper=document.createElement('div');wrapper.innerHTML=analyzerContent(event.target.value);document.querySelector('.analyzer-report')?.replaceWith(wrapper.querySelector('.analyzer-report'));}}
+  if(event.target.matches('[data-builder-field]')){data.resumeBuilder={...data.resumeBuilder,[event.target.dataset.builderField]:event.target.value};save();const preview=document.querySelector('#resume-preview');if(preview)preview.innerHTML=builderPreview(data.resumeBuilder);}
   if(event.target.id==='interview-answer'){const words=event.target.value.trim().split(/\s+/).filter(Boolean).length;const c=document.querySelector('#answer-count');if(c)c.textContent=`${words} word${words===1?'':'s'}`;}
 });
 
-window.addEventListener('hashchange',()=>{view=location.hash.slice(1)||'overview';notice='';render();});
+window.addEventListener('hashchange',()=>{view=location.hash.slice(1)||'overview';editingRoadmap=false;notice='';render();});
 render();
